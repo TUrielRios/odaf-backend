@@ -2,6 +2,7 @@ const express = require("express")
 const { body } = require("express-validator")
 const turnoController = require("../controllers/turnoController")
 const authMiddleware = require("../middlewares/auth")
+const { ESTADOS_TURNO_VALIDOS } = require("../config/estadosTurno")
 
 const router = express.Router()
 
@@ -26,21 +27,7 @@ const validacionActualizarTurno = [
     .withMessage("La duración debe estar entre 15 y 480 minutos"),
   body("estado")
     .optional()
-    .isIn([
-      "Pendiente",
-      "Confirmado",
-      "Completado",
-      "Cancelado",
-      "Creado",
-      "Esperando confirmación",
-      "Confirmado por email",
-      "Confirmado por SMS",
-      "Confirmado por Whatsapp",
-      "En sala de espera",
-      "Atendiéndose",
-      "Atendido",
-      "Ausente"
-    ])
+    .isIn(ESTADOS_TURNO_VALIDOS)
     .withMessage("Estado inválido"),
 ]
 
