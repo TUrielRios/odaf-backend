@@ -347,7 +347,9 @@ exports.actualizarLiquidacion = async (req, res) => {
   }
 }
 
-// Eliminar permanentemente una liquidación (solo si no está Pagada)
+// Eliminar permanentemente una liquidación (en cualquier estado, incluso Pagada).
+// La clínica necesita poder deshacer una liquidación confirmada o pagada por error
+// para volver a calcularla: sus prestaciones vuelven a quedar Pendientes.
 exports.eliminarLiquidacion = async (req, res) => {
   try {
     const { id } = req.params
@@ -358,17 +360,15 @@ exports.eliminarLiquidacion = async (req, res) => {
       return res.status(404).json({ message: "Liquidación no encontrada" })
     }
 
-    if (liquidacion.estado === "Pagada") {
-      return res.status(400).json({ message: "No se puede eliminar una liquidación ya pagada" })
-    }
-
-    // Revertir prestaciones asociadas antes de borrar
-    await Prestacion.update(
-      { liquidacion_id: null, estado: "Pendiente", fecha_liquidacion: null },
-      { where: { liquidacion_id: id } }
-    )
-
-    await liquidacion.destroy()
+    // Revertir prestaciones y borrar en una sola transacción, para no dejar
+    // prestaciones colgadas de una liquidación inexistente si algo falla
+    await Liquidacion.sequelize.transaction(async (transaction) => {
+      await Prestacion.update(
+        { liquidacion_id: null, estado: "Pendiente", fecha_liquidacion: null, fecha_pago: null },
+        { where: { liquidacion_id: id }, transaction }
+      )
+      await liquidacion.destroy({ transaction })
+    })
 
     res.json({ message: "Liquidación eliminada correctamente" })
   } catch (error) {
