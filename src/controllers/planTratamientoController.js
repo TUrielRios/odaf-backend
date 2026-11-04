@@ -1,5 +1,6 @@
 const { PlanTratamiento, Paciente, Profesional, ObraSocial, Procedimiento, ProcedimientoPrecioObraSocial, Tratamiento, Prestacion } = require("../models")
 const { validationResult } = require("express-validator")
+const { obtenerPorcentajeComision } = require("../utils/comision")
 
 // Helper para obtener plan con includes completos (incluye tratamientos de la tabla)
 const getPlanWithIncludes = async (id) => {
@@ -408,7 +409,7 @@ const actualizarTratamiento = async (req, res) => {
       if (profesionalId) {
         // Obtener porcentaje de comisión del profesional
         const profesional = await Profesional.findByPk(profesionalId)
-        const porcentajeProfesional = profesional?.porcentaje_comision || 50
+        const porcentajeProfesional = obtenerPorcentajeComision(profesional?.porcentaje_comision)
 
         const montoTotal = (parseFloat(tratamiento.precio_paciente) || 0) + (parseFloat(tratamiento.cobertura_obra_social) || 0)
         const montoProfesional = (montoTotal * porcentajeProfesional) / 100

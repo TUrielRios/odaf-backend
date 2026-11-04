@@ -1,5 +1,6 @@
 const { Turno, Paciente, Profesional, Servicio, SubServicio, ProfesionalServicio, Prestacion, UsuarioPaciente, Feriado, Ausencia, ObraSocial } = require("../models")
 const { validationResult } = require("express-validator")
+const { obtenerPorcentajeComision } = require("../utils/comision")
 const { Op } = require("sequelize")
 const jwt = require("jsonwebtoken")
 const { enviarConfirmacionTurno, enviarCancelacionTurno, enviarReprogramacionTurno, enviarTurnoPendiente } = require("../services/emailService")
@@ -273,7 +274,7 @@ const crearTurno = async (req, res) => {
           ? turnoCompleto.precio_final
           : (subservicio ? subservicio.precio : servicio.precio_base)
 
-        const porcentaje = profesional.porcentaje_comision || 50
+        const porcentaje = obtenerPorcentajeComision(profesional.porcentaje_comision)
 
         await Prestacion.create({
           turno_id: turno.id,
@@ -465,7 +466,7 @@ const actualizarTurno = async (req, res) => {
           ? turno.precio_final
           : (subservicio ? subservicio.precio : servicio.precio_base)
 
-        const porcentaje = profesional.porcentaje_comision || 50
+        const porcentaje = obtenerPorcentajeComision(profesional.porcentaje_comision)
 
         await Prestacion.create({
           turno_id: id,
@@ -669,7 +670,7 @@ const confirmarPago = async (req, res) => {
           ? turno.precio_final
           : (subservicio ? subservicio.precio : servicio.precio_base)
 
-        const porcentaje = profesional.porcentaje_comision || 50
+        const porcentaje = obtenerPorcentajeComision(profesional.porcentaje_comision)
 
         await Prestacion.create({
           turno_id: id,
@@ -989,7 +990,7 @@ const confirmarTodosPendientes = async (req, res) => {
           ? turno.precio_final
           : (subservicio ? subservicio.precio : servicio.precio_base)
 
-        const porcentaje = profesional.porcentaje_comision || 50
+        const porcentaje = obtenerPorcentajeComision(profesional.porcentaje_comision)
 
         await Prestacion.create({
           turno_id: turno.id,

@@ -1,5 +1,6 @@
 const { Prestacion, Profesional, Paciente, Servicio, SubServicio, Turno, Tratamiento, Copago, ObraSocial } = require("../models")
 const { validationResult } = require("express-validator")
+const { obtenerPorcentajeComision } = require("../utils/comision")
 const { Op } = require("sequelize")
 const sequelize = require("sequelize")
 
@@ -575,7 +576,7 @@ const recalcularPrestaciones = async (req, res) => {
     const getPorcentaje = async (profesional_id) => {
       if (!cacheProfesionales.has(profesional_id)) {
         const prof = await Profesional.findByPk(profesional_id, { attributes: ["id", "porcentaje_comision"] })
-        cacheProfesionales.set(profesional_id, parseFloat(prof?.porcentaje_comision) || 50)
+        cacheProfesionales.set(profesional_id, obtenerPorcentajeComision(prof?.porcentaje_comision))
       }
       return cacheProfesionales.get(profesional_id)
     }
@@ -674,8 +675,8 @@ const recalcularPrestaciones = async (req, res) => {
     for (const p of conPrecioMalPct) {
       const mt = parseFloat(p.monto_total)
       if (mt <= 0) continue
-      const pctCorrecto = parseFloat(p.profesional?.porcentaje_comision) || 50
-      const pctGuardado = parseFloat(p.porcentaje_profesional) || 50
+      const pctCorrecto = obtenerPorcentajeComision(p.profesional?.porcentaje_comision)
+      const pctGuardado = obtenerPorcentajeComision(p.porcentaje_profesional)
       if (Math.abs(pctCorrecto - pctGuardado) < 0.01) continue
 
       const mpNuevo = parseFloat(((mt * pctCorrecto) / 100).toFixed(2))

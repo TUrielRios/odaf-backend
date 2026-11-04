@@ -1,6 +1,22 @@
 const { Liquidacion, Prestacion, Profesional, Paciente, Servicio, ObraSocial } = require("../models")
 const { validationResult } = require("express-validator")
+const { obtenerPorcentajeComision } = require("../utils/comision")
 const { Op } = require("sequelize")
+
+// Criterio único de qué prestaciones entran en una liquidación (lo usan simulación y generación):
+// - Solo las cargadas por la clínica (plan de tratamiento o carga manual). Las que se crean solas
+//   al confirmar un turno de la agenda NO se liquidan: duplicaban lo cargado e incluían turnos
+//   que después quedaron ausentes o cancelados.
+// - Solo pacientes con obra social (la de obra_social_id, o cualquiera si no se indica).
+//   Los particulares no se liquidan.
+const wherePrestacionesLiquidables = ({ profesional_id, fechaInicio, fechaFin, obra_social_id }) => ({
+  profesional_id,
+  fecha: { [Op.between]: [fechaInicio, fechaFin] },
+  estado: "Pendiente",
+  liquidacion_id: null,
+  turno_id: null,
+  "$paciente.obra_social_id$": obra_social_id ? obra_social_id : { [Op.ne]: null },
+})
 
 // Obtener todas las liquidaciones con filtros opcionales
 exports.obtenerLiquidaciones = async (req, res) => {
@@ -113,7 +129,7 @@ exports.generarLiquidacion = async (req, res) => {
       return res.status(400).json({ errors: errors.array() })
     }
 
-    const { profesional_id, periodo_inicio, periodo_fin, observaciones, monto_custom, tipo, obra_social_id } = req.body
+    const { profesional_id, periodo_inicio, periodo_fin, observaciones, monto_custom, obra_social_id } = req.body
 
     // Verificar que el profesional existe
     const profesional = await Profesional.findByPk(profesional_id)
@@ -121,38 +137,14 @@ exports.generarLiquidacion = async (req, res) => {
       return res.status(404).json({ message: "Profesional no encontrado" })
     }
 
-    // Buscar prestaciones pendientes del profesional en el período,
-    // con los mismos filtros que usa la simulación para que lo confirmado
-    // coincida exactamente con lo previsualizado
-    const wherePrestaciones = {
-      profesional_id,
-      fecha: {
-        [Op.between]: [periodo_inicio, periodo_fin],
-      },
-      estado: "Pendiente",
-      liquidacion_id: null,
-    }
-
-    const includePrestaciones = [
-      {
-        model: Servicio,
-        as: "servicio",
-        attributes: ["nombre"],
-      },
-    ]
-
-    if (tipo === "obra_social") {
-      wherePrestaciones["$paciente.obra_social_id$"] = obra_social_id || { [Op.ne]: null }
-      includePrestaciones.push({
-        model: Paciente,
-        as: "paciente",
-        attributes: ["id", "obra_social_id"],
-      })
-    }
-
+    // Buscar prestaciones con los mismos filtros que usa la simulación,
+    // para que lo confirmado coincida exactamente con lo previsualizado
     const prestaciones = await Prestacion.findAll({
-      where: wherePrestaciones,
-      include: includePrestaciones,
+      where: wherePrestacionesLiquidables({ profesional_id, fechaInicio: periodo_inicio, fechaFin: periodo_fin, obra_social_id }),
+      include: [
+        { model: Servicio, as: "servicio", attributes: ["nombre"] },
+        { model: Paciente, as: "paciente", attributes: ["id", "obra_social_id"] },
+      ],
       subQuery: false,
     })
 
@@ -164,7 +156,7 @@ exports.generarLiquidacion = async (req, res) => {
 
     // Calcular totales: sumar todo primero, luego aplicar la comisión del profesional UNA VEZ
     const monto_total_servicios = prestaciones.reduce((sum, p) => sum + parseFloat(p.monto_total), 0)
-    const porcentaje_comision = parseFloat(profesional.porcentaje_comision) || 50
+    const porcentaje_comision = obtenerPorcentajeComision(profesional.porcentaje_comision)
     let monto_profesional = parseFloat(((monto_total_servicios * porcentaje_comision) / 100).toFixed(2))
 
     // Si se proporciona un monto personalizado, usarlo
@@ -445,7 +437,7 @@ const formatYMD = (anio, mes, dia) => `${anio}-${String(mes).padStart(2, "0")}-$
 // Simular una liquidación (Pre-visualización)
 exports.simularLiquidacion = async (req, res) => {
   try {
-    const { profesional_id, periodo, tipo, obra_social_id, fecha_custom_inicio, fecha_custom_fin } = req.body
+    const { profesional_id, periodo, obra_social_id, fecha_custom_inicio, fecha_custom_fin } = req.body
 
     // Determinar el rango de fechas (strings "YYYY-MM-DD", comparables con la columna DATEONLY).
     // "Hoy" en hora argentina; en-CA formatea como YYYY-MM-DD.
@@ -472,16 +464,6 @@ exports.simularLiquidacion = async (req, res) => {
       fechaFin = String(fecha_custom_fin).slice(0, 10)
     }
 
-    const where = {
-      profesional_id,
-      fecha: {
-        [Op.between]: [fechaInicio, fechaFin],
-      },
-      estado: "Pendiente", // Solo prestaciones no liquidadas
-      liquidacion_id: null,
-    }
-
-    // Filtros adicionales según el tipo
     const include = [
       {
         model: Servicio,
@@ -494,7 +476,7 @@ exports.simularLiquidacion = async (req, res) => {
         attributes: ["id", "nombre", "apellido", "obra_social_id"],
         include: [
           {
-            model: require("../models").ObraSocial, // Importación dinámica para evitar ciclos si los hubiera
+            model: ObraSocial,
             as: "obraSocial",
             attributes: ["id", "nombre"],
           },
@@ -502,20 +484,7 @@ exports.simularLiquidacion = async (req, res) => {
       },
     ]
 
-    // Lógica para filtrar por Obra Social vs Particulares
-    if (tipo === "obra_social") {
-      if (obra_social_id) {
-        // Filtrar por una obra social específica
-        where["$paciente.obra_social_id$"] = obra_social_id
-      } else {
-        // Filtrar solo pacientes con obra social (cualquiera)
-        where["$paciente.obra_social_id$"] = { [Op.ne]: null }
-      }
-    } else if (tipo === "pago_recibido") {
-      // Asumimos que "Pago recibido" se refiere a particulares o pagos directos
-      // Podríamos filtrar donde obra_social_id sea null, o simplemente todo lo que no sea OS
-      // Por ahora, si no es OS, traemos todo lo que coincida con las fechas
-    }
+    const where = wherePrestacionesLiquidables({ profesional_id, fechaInicio, fechaFin, obra_social_id })
 
     const prestaciones = await Prestacion.findAll({
       where,
@@ -527,7 +496,7 @@ exports.simularLiquidacion = async (req, res) => {
     const profesional = await Profesional.findByPk(profesional_id, {
       attributes: ["id", "porcentaje_comision"],
     })
-    const porcentaje_comision = parseFloat(profesional?.porcentaje_comision) || 50
+    const porcentaje_comision = obtenerPorcentajeComision(profesional?.porcentaje_comision)
 
     // Calcular totales: sumar el valor completo de todos los tratamientos primero,
     // luego aplicar la comisión del profesional UNA SOLA VEZ sobre el total
