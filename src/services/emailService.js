@@ -1,4 +1,5 @@
-const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173"
+// FRONTEND_URL puede tener varias URLs separadas por coma (para CORS); los links de los emails usan la primera
+const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:5173").split(",")[0].trim()
 
 const BREVO_API_KEY = process.env.BREVO_API_KEY
 const EMAIL_FROM = process.env.EMAIL_FROM || process.env.EMAIL_USER
@@ -218,7 +219,7 @@ const enviarCancelacionTurno = async (turnoData, pacienteEmail) => {
       <p>Si deseas reservar un nuevo turno, puedes hacerlo facilmente desde nuestro sistema online.</p>
       
       <div class="text-center">
-        <a href="${FRONTEND_URL}/" class="button">Reservar Nuevo Turno</a>
+        <a href="${FRONTEND_URL}/turnos" class="button">Reservar Nuevo Turno</a>
       </div>
       
       <div class="footer">

@@ -25,7 +25,16 @@ const app = express()
 
 app.use(
   cors({
-    origin: [process.env.FRONTEND_URL, "http://localhost:5173", "https://www.odafodontologia.com"],
+    // Se mantiene el dominio viejo por si vuelve; el nuevo (con y sin www) es el oficial desde 11/2026
+    origin: [
+      // FRONTEND_URL admite varias URLs separadas por coma (ej. dominio propio + vercel.app)
+      ...(process.env.FRONTEND_URL || "").split(",").map((url) => url.trim()).filter(Boolean),
+      "https://odaf-frontend.vercel.app",
+      "http://localhost:5173",
+      "https://www.odafodontologia.com",
+      "https://odafodontologiaestetica.com",
+      "https://www.odafodontologiaestetica.com",
+    ],
     credentials: true,
   }),
 )
